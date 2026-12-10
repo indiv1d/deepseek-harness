@@ -277,7 +277,6 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('selects branding from the
       ...environment,
       APPLE_KEYCHAIN_PROFILE: 'fixture',
       DSH_BUILD_CLIENT_PROFILE: unsigned ? 'official' : 'local',
-      DSH_CLIENT_BUILD_PROFILE: unsigned ? 'official' : 'local',
       DSH_CLIENT_TITLE: 'Inherited title',
     }, run)
     const build = stages.find(stage => stage.startsWith('run build'))
@@ -285,6 +284,24 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('selects branding from the
     expect(stages.some(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))).toBe(unsigned)
     expect(stages.some(stage => stage.startsWith('run release:pack --family dsh'))).toBe(!unsigned)
   }
+})
+
+it.each(['mac-arm64', 'win-x64'] as const)('builds official client artifacts for an unsigned %s package when requested', async (target) => {
+  const { run, stages } = supervisor()
+  const platform = target === 'win-x64' ? 'win32' : 'darwin'
+  const invocation = parseDesktopPackageInvocation([target, '--unsigned'], platform,
+    platform === 'darwin' ? 'arm64' : 'x64')
+  await packageTarget(invocation, { ...environment, DSH_CLIENT_BUILD_PROFILE: 'official' }, run)
+  expect(stages.find(stage => stage.startsWith('run build'))).toBe('run build:official')
+  expect(stages.some(stage => stage.startsWith('run release:pack --family dsh'))).toBe(true)
+  expect(stages.some(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))).toBe(false)
+})
+
+it('rejects an unknown client build profile for unsigned packaging', async () => {
+  const { run } = supervisor()
+  const invocation = parseDesktopPackageInvocation(['win-x64', '--unsigned'], 'win32', 'x64')
+  await expect(packageTarget(invocation, { ...environment, PACKAGE_CLIENT_BUILD_PROFILE: 'production' }, run))
+    .rejects.toThrow('PACKAGE_CLIENT_BUILD_PROFILE must be local or official')
 })
 
 it.each([

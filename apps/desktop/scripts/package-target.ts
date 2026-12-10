@@ -414,6 +414,28 @@ async function main(): Promise<void> {
 }
 
 /**
+ * Select the client build profile for an unsigned package.
+ *
+ * Signed packages always build the official client profile. Unsigned packaging
+ * defaults to the local profile so an ordinary test installer stays labeled
+ * "DSH Local Build"; `PACKAGE_CLIENT_BUILD_PROFILE=official` (or an inherited
+ * `DSH_CLIENT_BUILD_PROFILE=official`) requests official branding without
+ * signing.
+ * @param environment - loaded packaging environment.
+ * @returns the selected client build profile.
+ * @throws When the requested profile is neither `local` nor `official`.
+ */
+function unsignedClientProfile(environment: NodeJS.ProcessEnv): 'local' | 'official' {
+  const requested = environment.PACKAGE_CLIENT_BUILD_PROFILE
+    ?? (environment.DSH_CLIENT_BUILD_PROFILE === 'official' ? 'official' : undefined)
+  if (requested === undefined) return 'local'
+  if (requested !== 'local' && requested !== 'official') {
+    throw new Error('desktop package: PACKAGE_CLIENT_BUILD_PROFILE must be local or official')
+  }
+  return requested
+}
+
+/**
  * Prepare one release only after its signing preflight, without publishing from the builder.
  * @param invocation Validated host, target and packaging mode.
  * @param environment File-owned release configuration.
@@ -484,7 +506,8 @@ export async function packageTarget(
         { cwd: APP_ROOT, env: electronBuilderEnv, timeoutMs: 60_000 })
     })
   }
-  await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
+  const officialClient = invocation.unsigned ? unsignedClientProfile(environment) === 'official' : true
+  await execute(officialClient ? ['run', 'build:official'] : ['run', 'build', '--profile', 'local'], buildEnv, REPOSITORY_ROOT)
   if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
   let preparationFailure: { error: unknown } | undefined
   const executePreparation = async (args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<void> => {
@@ -516,9 +539,9 @@ export async function packageTarget(
   }
   const pack = async (): Promise<void> => {
     await executePreparation([
-      ...(invocation.unsigned
-        ? ['exec', 'tsx', 'apps/desktop/scripts/pack-local-packages.ts']
-        : ['run', 'release:pack', '--family', 'dsh']),
+      ...(officialClient
+        ? ['run', 'release:pack', '--family', 'dsh']
+        : ['exec', 'tsx', 'apps/desktop/scripts/pack-local-packages.ts']),
       '--out', buildPaths.packedDsh, ...packArguments,
     ], buildEnv, REPOSITORY_ROOT)
     await executePreparation([
