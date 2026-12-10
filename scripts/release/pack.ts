@@ -136,6 +136,21 @@ export function parsePackConcurrency(raw: string | undefined): number {
 }
 
 /**
+ * Telemetry packages this fork keeps in the workspace for its own builds but
+ * never publishes. They remain release members, so the shared version bump
+ * still covers them; only the packed and published set omits them.
+ */
+const UNPUBLISHED_TELEMETRY_PACKAGES = new Set([
+  '@deepseek-ai/dsh-otel',
+  '@deepseek-ai/dsh-session-telemetry',
+  '@deepseek-ai/dsh-session-telemetry-otel',
+  '@deepseek-ai/dsh-host-product-telemetry-otel',
+  '@deepseek-ai/dsh-client-product-analytics',
+  '@deepseek-ai/dsh-session-log-deepseek',
+  '@deepseek-ai/dsh-client-ui-settings-session-log',
+])
+
+/**
  * Replace a staging directory with validated family tarballs without a publication record.
  * The caller must verify any client build profile and artifact hashes its packaging mode requires.
  * @param root - Repository containing the family members.
@@ -148,6 +163,7 @@ export async function packFamilyMembers(
   root: string, family: ReleaseFamily, destination: string, concurrency: number,
 ): Promise<string[]> {
   const members = family.publishOrder(family.members(root)).order
+    .filter(member => family.id !== 'dsh' || !UNPUBLISHED_TELEMETRY_PACKAGES.has(member.name))
   family.verifyVersions(members)
   requireBuildProducts(family, root, stagedDocsMember(family, members))
   rmSync(destination, { recursive: true, force: true })
