@@ -51,5 +51,8 @@ it.each(['stable', 'develop', 'nightly'] as const)('accepts a %s prerelease in a
     DSH_DESKTOP_UNSIGNED: '1',
   }, 'win32', 'x64')
   expect(config.extraMetadata).toMatchObject({ version })
-  expect(config.publish).toBeNull()
+  expect(config.publish).toEqual([{
+    provider: 'generic',
+    url: `https://forgejo.indi.one/api/packages/deepseek-harness/generic/deepseek-harness/${encodeURIComponent(version)}/`,
+  }])
 })

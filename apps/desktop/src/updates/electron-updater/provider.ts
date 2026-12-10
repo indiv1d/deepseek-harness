@@ -6,6 +6,7 @@ import { GenericProvider } from 'electron-updater/out/providers/GenericProvider.
 import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
 import type { DesktopUpdateChannel } from '../../update-channel.ts'
 import type { DesktopUpdateConfigVersion } from '../../update-settings.ts'
+import { resolveForgejoUpdateFeed, type ForgejoUpdateFeed } from '../forgejo-feed.ts'
 
 /** Nightly unlock eligibility: `default` before unlock, `explicit` afterward, regardless of selected channel. */
 export type DesktopChannelSource = 'default' | 'explicit'
@@ -114,12 +115,16 @@ export class DesktopUpdateProvider extends GenericProvider {
 
 /**
  * Install DesktopUpdateProvider on an AppUpdater without reading app-update.yml until an active check runs.
+ * The Forgejo resolver selects the newest published fork build before every check; a
+ * failed lookup falls back to the packaged feed.
  * @param updater - Target AppUpdater whose httpExecutor is already configured.
  * @param readMetadata - Samples current channel, unlock source, and config generation per check.
+ * @param resolveFeed - Latest fork feed lookup; defaults to the Forgejo package list.
  */
 export function installDesktopUpdateProvider(
   updater: AppUpdater,
   readMetadata: () => DesktopFeedMetadata,
+  resolveFeed: () => Promise<{ readonly feed: ForgejoUpdateFeed; readonly version: string } | undefined> = () => resolveForgejoUpdateFeed(),
 ): void {
   // electron-updater declares clientPromise and runtime option construction private on AppUpdater.
   const owner = updater as object as DesktopProviderUpdater
@@ -136,12 +141,31 @@ export function installDesktopUpdateProvider(
     )
   }
   const baseGetUpdateInfoAndProvider = owner.getUpdateInfoAndProvider.bind(owner)
+  let activeFeedUrl: string | undefined
   owner.getUpdateInfoAndProvider = async () => {
     await owner.app.whenReady()
-    owner.clientPromise ??= owner.configOnDisk.value.then(create, (error: unknown) => {
-      owner.clientPromise = null
-      throw error
-    })
+    let configuration: DiskPublishConfiguration
+    try {
+      const resolved = await resolveFeed()
+      if (resolved === undefined) {
+        configuration = await owner.configOnDisk.value
+      } else {
+        configuration = resolved.feed
+        // The fork publishes one stable feed; channel-specific manifests do not exist.
+        updater.channel = 'stable'
+        updater.allowDowngrade = false
+      }
+    } catch (error) {
+      console.warn('desktop update: Forgejo feed lookup failed; using the packaged feed', error)
+      configuration = await owner.configOnDisk.value
+    }
+    const feedUrl = configuration !== null && configuration.provider === 'generic' && 'url' in configuration
+      ? configuration.url
+      : undefined
+    if (owner.clientPromise === null || feedUrl !== activeFeedUrl) {
+      owner.clientPromise = Promise.resolve(create(configuration))
+      activeFeedUrl = feedUrl
+    }
     return baseGetUpdateInfoAndProvider()
   }
 }

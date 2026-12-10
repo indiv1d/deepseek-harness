@@ -94,7 +94,7 @@ describe('desktop feed metadata headers', () => {
         return { info: await provider.getLatestVersion(), provider }
       },
     }
-    installDesktopUpdateProvider(updater as object as AppUpdater, () => metadata)
+    installDesktopUpdateProvider(updater as object as AppUpdater, () => metadata, async () => undefined)
     expect(configReads).toBe(0)
 
     const first = await updater.getUpdateInfoAndProvider()
@@ -133,5 +133,57 @@ describe('desktop feed metadata headers', () => {
       'x-client-channel-source': 'explicit',
       'x-client-device-id': 'device-uuid-1',
     })
+  })
+
+  it('resolves the newest Forgejo feed before checking and forces the stable manifest', async () => {
+    const captured: RequestOptions[] = []
+    let configReads = 0
+    const executor = {
+      request: vi.fn(async (options: RequestOptions) => {
+        captured.push(options)
+        return 'version: 0.2.3-rc.2\nfiles:\n  - url: app.zip\n    sha512: ZmFrZQ==\n    size: 4\n'
+      }),
+    } as object as ElectronHttpExecutor
+    const metadata: DesktopFeedMetadata = {
+      configVersion: '1',
+      channel: 'nightly',
+      channelSource: 'explicit',
+      clientVersion: '0.2.3-rc.1',
+      bundledDshVersion: '0.2.3-rc.1',
+      platform: 'darwin',
+      arch: 'arm64',
+    }
+    const updater = {
+      channel: 'nightly',
+      isAddNoCacheQuery: true,
+      app: { whenReady: async () => {} },
+      clientPromise: null as Promise<DesktopUpdateProvider> | null,
+      get configOnDisk() {
+        configReads++
+        return { value: Promise.resolve({ provider: 'generic' as const, url: 'https://updates.example.com/feeds/mac-arm64/' }) }
+      },
+      stagingUserIdPromise: { value: Promise.resolve('device-uuid-1') },
+      createProviderRuntimeOptions: () => ({ isUseMultipleRangeRequest: true, platform: 'darwin' as const, executor }),
+      async getUpdateInfoAndProvider() {
+        const provider = await this.clientPromise
+        if (provider === null) throw new Error('missing provider')
+        provider.setRequestHeaders({ 'x-user-staging-id': 'device-uuid-1' })
+        return { info: await provider.getLatestVersion(), provider }
+      },
+    }
+    installDesktopUpdateProvider(updater as object as AppUpdater, () => metadata,
+      async () => ({
+        feed: {
+          provider: 'generic',
+          url: 'https://forgejo.indi.one/api/packages/deepseek-harness/generic/deepseek-harness/0.2.3-rc.1/',
+        },
+        version: '0.2.3-rc.1',
+      }))
+    const result = await updater.getUpdateInfoAndProvider()
+    expect(configReads).toBe(0)
+    expect(updater.channel).toBe('stable')
+    expect(captured[0]?.path)
+      .toMatch(/^\/api\/packages\/deepseek-harness\/generic\/deepseek-harness\/0\.2\.3-rc\.1\/stable-mac\.yml\?/u)
+    expect(result.info.version).toBe('0.2.3-rc.2')
   })
 })
