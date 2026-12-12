@@ -17,7 +17,7 @@ function response(body: unknown, status = 200): Response {
 
 it('selects the newest valid generic package version', async () => {
   let requestedUrl: URL | undefined
-  const fetchImpl = vi.fn(async (input: unknown) => {
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
     requestedUrl = new URL(String(input))
     return response([
       { type: 'generic', name: 'deepseek-harness', version: '0.2.3-alpha.4' },
@@ -27,7 +27,7 @@ it('selects the newest valid generic package version', async () => {
       { type: 'generic', name: 'other-package', version: '9.9.9' },
     ])
   })
-  const resolved = await resolveForgejoUpdateFeed(fetchImpl as unknown as typeof fetch)
+  const resolved = await resolveForgejoUpdateFeed(fetchImpl)
   expect(resolved?.version).toBe('0.2.3-alpha.4-fork.1')
   expect(resolved?.feed).toEqual({
     provider: 'generic',
@@ -41,10 +41,10 @@ it('returns undefined when the package has no valid version', async () => {
   const fetchImpl = vi.fn(async () => response([
     { type: 'generic', name: 'deepseek-harness', version: 'not-a-version' },
   ]))
-  expect(await resolveForgejoUpdateFeed(fetchImpl as unknown as typeof fetch)).toBeUndefined()
+  expect(await resolveForgejoUpdateFeed(fetchImpl)).toBeUndefined()
 })
 
 it('rejects a failed package list', async () => {
   const fetchImpl = vi.fn(async () => response({ message: 'nope' }, 503))
-  await expect(resolveForgejoUpdateFeed(fetchImpl as unknown as typeof fetch)).rejects.toThrow('HTTP 503')
+  await expect(resolveForgejoUpdateFeed(fetchImpl)).rejects.toThrow('HTTP 503')
 })

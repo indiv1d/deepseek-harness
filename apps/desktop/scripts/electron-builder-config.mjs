@@ -118,6 +118,10 @@ export function createElectronBuilderConfig(
   // feed is the same version's package and keeps checks valid when that lookup fails.
   const forgejoFeedUrl = `https://forgejo.indi.one/api/packages/deepseek-harness/generic/deepseek-harness/${encodeURIComponent(buildVersion)}/`
   const packaged = resolveDesktopBuildCommit(env)
+  // Unsigned fork packages always point at their own feed; signed releases keep the configured one.
+  let publish = null
+  if (unsigned) publish = [{ provider: 'generic', url: forgejoFeedUrl }]
+  else if (update !== undefined) publish = [{ provider: 'generic', url: update.publicUrl, channel: update.channel }]
   return {
     appId,
     protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
@@ -291,8 +295,6 @@ export function createElectronBuilderConfig(
       differentialPackage: true,
     },
     detectUpdateChannel: false,
-    publish: unsigned
-      ? [{ provider: 'generic', url: forgejoFeedUrl }]
-      : update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: update.channel }],
+    publish,
   }
 }

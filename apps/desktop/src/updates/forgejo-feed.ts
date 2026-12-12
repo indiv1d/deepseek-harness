@@ -54,9 +54,9 @@ export async function resolveForgejoUpdateFeed(
     cache: 'no-store',
     signal: AbortSignal.timeout(timeoutMs),
   })
-  if (!response.ok) throw new Error(`Forgejo update feed list answered HTTP ${response.status}`)
+  if (!response.ok) throw /* plain-error: network feed status, reported by the caller's update check. */ new Error(`Forgejo update feed list answered HTTP ${response.status}`)
   const body: unknown = await response.json()
-  if (!Array.isArray(body)) throw new Error('Forgejo update feed list is not an array')
+  if (!Array.isArray(body)) throw /* plain-error: untrusted feed payload, reported by the caller's update check. */ new Error('Forgejo update feed list is not an array')
   const versions = [...new Set(body
     .filter(isPackageEntry)
     .filter(entry => entry.type === 'generic'
